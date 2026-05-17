@@ -717,18 +717,21 @@ function H2HPanel({ games, players, pairings }) {
   const [nameA, setNameA] = useState(players[0]?.display ?? "");
   const [nameB, setNameB] = useState(players[1]?.display ?? "");
 
-  const { h2hStats, teammateRecord, statComp } = useMemo(() => {
+  const { h2hStats, teammateRecord, careerComp, h2hComp } = useMemo(() => {
     if (!nameA || !nameB || nameA === nameB)
-      return { h2hStats: null, teammateRecord: null, statComp: null };
+      return { h2hStats: null, teammateRecord: null, careerComp: null, h2hComp: null };
 
     const keyA = nameA.toLowerCase();
     const keyB = nameB.toLowerCase();
     const pA = players.find(p => p.display === nameA);
     const pB = players.find(p => p.display === nameB);
-    if (!pA || !pB) return { h2hStats: null, teammateRecord: null, statComp: null };
+    if (!pA || !pB) return { h2hStats: null, teammateRecord: null, careerComp: null, h2hComp: null };
 
-    let winsA = 0, winsB = 0, ties = 0;
-    let ptsA = 0, ptsB = 0, count = 0;
+    let winsA = 0, winsB = 0, ties = 0, count = 0;
+    let ptsA = 0, ptsB = 0;
+    // raw stat totals for H2H-only rates
+    let hitsA = 0, missA = 0, plunkA = 0, catchA = 0, failA = 0, whiffA = 0;
+    let hitsB = 0, missB = 0, plunkB = 0, catchB = 0, failB = 0, whiffB = 0;
 
     for (const game of games) {
       const aTeam = game.teamA.some(p => p.key === keyA) ? "A"
@@ -745,9 +748,21 @@ function H2HPanel({ games, players, pairings }) {
       if (game.winner === aTeam) winsA++;
       else if (game.winner === bTeam) winsB++;
       else ties++;
-      ptsA += gA.stats.pts;
-      ptsB += gB.stats.pts;
+
+      ptsA += gA.stats.pts;   ptsB += gB.stats.pts;
+      hitsA += gA.stats.validHit; missA += gA.stats.miss; plunkA += gA.stats.plunk;
+      catchA += gA.stats.catch;   failA += gA.stats.fail;  whiffA += gA.stats.whiff;
+      hitsB += gB.stats.validHit; missB += gB.stats.miss; plunkB += gB.stats.plunk;
+      catchB += gB.stats.catch;   failB += gB.stats.fail;  whiffB += gB.stats.whiff;
     }
+
+    const throwsA = hitsA + missA + plunkA;
+    const throwsB = hitsB + missB + plunkB;
+    const fieldA  = catchA + failA + whiffA;
+    const fieldB  = catchB + failB + whiffB;
+
+    const avgPtsA = count > 0 ? +(ptsA / count).toFixed(1) : 0;
+    const avgPtsB = count > 0 ? +(ptsB / count).toFixed(1) : 0;
 
     // Teammate record from pairings
     const pairKey = [keyA, keyB].sort().join("|");
@@ -756,22 +771,26 @@ function H2HPanel({ games, players, pairings }) {
       return k === pairKey;
     });
 
-    const COMP = [
-      { label: "BDV",    a: pA.bdv,       b: pB.bdv,       fmt: v => (v >= 0 ? "+" : "") + v.toFixed(1), higherBetter: true },
-      { label: "BDV/G",  a: pA.bdvPerGame, b: pB.bdvPerGame, fmt: v => v === null ? "—" : (v >= 0 ? "+" : "") + v.toFixed(2), higherBetter: true },
-      { label: "SLUG",   a: pA.slugPct,   b: pB.slugPct,   fmt: v => v === null ? "—" : v.toFixed(3), higherBetter: true },
-      { label: "CATCH%", a: pA.catchPct,  b: pB.catchPct,  fmt: v => v === null ? "—" : (v * 100).toFixed(1) + "%", higherBetter: true },
-      { label: "HIT%",   a: pA.hitPct,    b: pB.hitPct,    fmt: v => v === null ? "—" : (v * 100).toFixed(1) + "%", higherBetter: true },
+    const careerComp = [
+      { label: "BDV",    a: pA.bdv,        b: pB.bdv,        fmt: v => (v >= 0 ? "+" : "") + v.toFixed(1) },
+      { label: "BDV/G",  a: pA.bdvPerGame, b: pB.bdvPerGame, fmt: v => v === null ? "—" : (v >= 0 ? "+" : "") + v.toFixed(2) },
+      { label: "SLUG",   a: pA.slugPct,    b: pB.slugPct,    fmt: v => v === null ? "—" : v.toFixed(3) },
+      { label: "CATCH%", a: pA.catchPct,   b: pB.catchPct,   fmt: v => v === null ? "—" : (v * 100).toFixed(1) + "%" },
+      { label: "HIT%",   a: pA.hitPct,     b: pB.hitPct,     fmt: v => v === null ? "—" : (v * 100).toFixed(1) + "%" },
     ];
 
+    const h2hComp = count > 0 ? [
+      { label: "AVG PTS", a: avgPtsA,                                      b: avgPtsB,                                      fmt: v => v.toFixed(1) },
+      { label: "SLUG",    a: throwsA > 0 ? ptsA / throwsA : null,          b: throwsB > 0 ? ptsB / throwsB : null,          fmt: v => v === null ? "—" : v.toFixed(3) },
+      { label: "HIT%",    a: throwsA > 0 ? hitsA / throwsA : null,         b: throwsB > 0 ? hitsB / throwsB : null,         fmt: v => v === null ? "—" : (v * 100).toFixed(1) + "%" },
+      { label: "CATCH%",  a: fieldA  > 0 ? catchA / fieldA : null,         b: fieldB  > 0 ? catchB / fieldB : null,         fmt: v => v === null ? "—" : (v * 100).toFixed(1) + "%" },
+    ] : null;
+
     return {
-      h2hStats: {
-        count, winsA, winsB, ties,
-        avgPtsA: count > 0 ? +(ptsA / count).toFixed(1) : 0,
-        avgPtsB: count > 0 ? +(ptsB / count).toFixed(1) : 0,
-      },
+      h2hStats: { count, winsA, winsB, ties, avgPtsA, avgPtsB },
       teammateRecord: tm || null,
-      statComp: COMP,
+      careerComp,
+      h2hComp,
     };
   }, [nameA, nameB, games, players, pairings]);
 
@@ -847,54 +866,71 @@ function H2HPanel({ games, players, pairings }) {
             </div>
           )}
 
-          {/* Career stat comparison */}
-          <div style={{ fontSize: "10px", color: C.subtext, letterSpacing: "0.1em", marginBottom: "12px" }}>
-            CAREER STATS COMPARISON
-          </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: "12px", maxWidth: "520px" }}>
-            {statComp.map(s => {
-              const aWins = s.a !== null && s.b !== null && s.a > s.b;
-              const bWins = s.a !== null && s.b !== null && s.b > s.a;
-              // For proportional bar, use absolute values (handles negatives like BDV)
-              const aAbs = Math.max(0, s.a ?? 0);
-              const bAbs = Math.max(0, s.b ?? 0);
-              const total = aAbs + bAbs;
-              return (
-                <div key={s.label}>
-                  <div style={{
-                    display: "flex", justifyContent: "space-between",
-                    alignItems: "center", fontSize: "11px", marginBottom: "5px",
-                  }}>
-                    <span style={{ color: aWins ? C.green : C.text, fontWeight: aWins ? 700 : 400 }}>
-                      {s.fmt(s.a ?? 0)}
-                    </span>
-                    <span style={{ color: C.subtext, fontSize: "10px", letterSpacing: "0.1em" }}>
-                      {s.label}
-                    </span>
-                    <span style={{ color: bWins ? C.red : C.text, fontWeight: bWins ? 700 : 400 }}>
-                      {s.fmt(s.b ?? 0)}
-                    </span>
-                  </div>
-                  {total > 0 && (
-                    <div style={{ position: "relative", height: "5px", borderRadius: "3px", background: C.border }}>
-                      <div style={{
-                        position: "absolute", left: 0, top: 0, bottom: 0,
-                        width: `${(aAbs / total) * 100}%`,
-                        background: C.green, opacity: aWins ? 1 : 0.45,
-                        borderRadius: "3px 0 0 3px",
-                      }} />
-                      <div style={{
-                        position: "absolute", right: 0, top: 0, bottom: 0,
-                        width: `${(bAbs / total) * 100}%`,
-                        background: C.red, opacity: bWins ? 1 : 0.45,
-                        borderRadius: "0 3px 3px 0",
-                      }} />
-                    </div>
-                  )}
+          {/* Stat comparisons — career alongside H2H-only */}
+          {(() => {
+            const CompColumn = ({ title, rows }) => (
+              <div style={{ flex: 1, minWidth: "220px" }}>
+                <div style={{ fontSize: "10px", color: C.subtext, letterSpacing: "0.1em", marginBottom: "12px" }}>
+                  {title}
                 </div>
-              );
-            })}
-          </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                  {rows.map(s => {
+                    const aWins = s.a !== null && s.b !== null && s.a > s.b;
+                    const bWins = s.a !== null && s.b !== null && s.b > s.a;
+                    const aAbs  = Math.max(0, s.a ?? 0);
+                    const bAbs  = Math.max(0, s.b ?? 0);
+                    const total = aAbs + bAbs;
+                    return (
+                      <div key={s.label}>
+                        <div style={{
+                          display: "flex", justifyContent: "space-between",
+                          alignItems: "center", fontSize: "11px", marginBottom: "5px",
+                        }}>
+                          <span style={{ color: aWins ? C.green : C.text, fontWeight: aWins ? 700 : 400 }}>
+                            {s.fmt(s.a ?? 0)}
+                          </span>
+                          <span style={{ color: C.subtext, fontSize: "10px", letterSpacing: "0.1em" }}>
+                            {s.label}
+                          </span>
+                          <span style={{ color: bWins ? C.red : C.text, fontWeight: bWins ? 700 : 400 }}>
+                            {s.fmt(s.b ?? 0)}
+                          </span>
+                        </div>
+                        {total > 0 && (
+                          <div style={{ position: "relative", height: "5px", borderRadius: "3px", background: C.border }}>
+                            <div style={{
+                              position: "absolute", left: 0, top: 0, bottom: 0,
+                              width: `${(aAbs / total) * 100}%`,
+                              background: C.green, opacity: aWins ? 1 : 0.45,
+                              borderRadius: "3px 0 0 3px",
+                            }} />
+                            <div style={{
+                              position: "absolute", right: 0, top: 0, bottom: 0,
+                              width: `${(bAbs / total) * 100}%`,
+                              background: C.red, opacity: bWins ? 1 : 0.45,
+                              borderRadius: "0 3px 3px 0",
+                            }} />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+
+            return (
+              <div style={{ display: "flex", gap: "40px", flexWrap: "wrap", alignItems: "flex-start" }}>
+                <CompColumn title="CAREER STATS" rows={careerComp} />
+                {h2hComp && (
+                  <>
+                    <div style={{ width: "1px", background: C.border, alignSelf: "stretch", flexShrink: 0 }} />
+                    <CompColumn title={`H2H STATS  (${h2hStats.count} game${h2hStats.count !== 1 ? "s" : ""})`} rows={h2hComp} />
+                  </>
+                )}
+              </div>
+            );
+          })()}
         </>
       )}
     </div>
